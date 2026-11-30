@@ -432,3 +432,44 @@ class HostelWorkflowTests(APITestCase):
         warden = self.client.get("/api/hostel/dashboard/?q=Archive")
         self.assertEqual(warden.data["matches"], [])
         self.assertEqual(Decimal(warden.data["stats"]["month_revenue"]), Decimal("0"))
+
+    def test_manager_updates_photo_and_deletes_customer_after_they_leave(self):
+        branch = self.client.post("/api/hostel/branches/", {"name": "Lahore", "code": "LHRD", "floors": 1}, format="json")
+        room = self.client.post("/api/hostel/rooms/", {"branch": branch.data["id"], "number": "12", "floor": 1, "room_type": "single"}, format="json")
+        today = date.today().isoformat()
+        later = (date.today() + timedelta(days=30)).isoformat()
+        guest = self.client.post("/api/hostel/customers/", {
+            "full_name": "Leaving Student", "mobile": "03004445566", "branch": branch.data["id"],
+            "bed_id": room.data["beds"][0]["id"], "check_in_now": True,
+            "check_in_date": today, "expected_checkout": later, "monthly_rent": "9000",
+        }, format="json")
+        self.assertEqual(guest.status_code, 201, guest.data)
+        hired = self.client.post("/api/hostel/employees/", {
+            "full_name": "Branch Manager", "email": "delete-manager@hostel.test", "password": "staff-pass-1",
+            "branch": branch.data["id"], "role": "manager",
+        }, format="json")
+        self.assertEqual(hired.status_code, 201, hired.data)
+        warden = self.client.post("/api/hostel/employees/", {
+            "full_name": "Desk Warden", "email": "delete-warden@hostel.test", "password": "staff-pass-1",
+            "branch": branch.data["id"], "role": "employee",
+        }, format="json")
+        self.assertEqual(warden.status_code, 201, warden.data)
+        photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        self.client.force_authenticate(User.objects.get(email="delete-manager@hostel.test"))
+        updated = self.client.patch(f"/api/hostel/customers/{guest.data['id']}/", {"photo": photo, "full_name": "Leaving Student"}, format="json")
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(updated.data["photo"], photo)
+        self.assertEqual(updated.data["full_name"], "Leaving Student")
+        blocked = self.client.delete(f"/api/hostel/customers/{guest.data['id']}/")
+        self.assertEqual(blocked.status_code, 400)
+        self.client.force_authenticate(User.objects.get(email="delete-warden@hostel.test"))
+        denied = self.client.delete(f"/api/hostel/customers/{guest.data['id']}/")
+        self.assertEqual(denied.status_code, 403)
+        self.client.force_authenticate(User.objects.get(email="delete-manager@hostel.test"))
+        left = self.client.post(f"/api/hostel/customers/{guest.data['id']}/check-out/", {}, format="json")
+        self.assertEqual(left.status_code, 200, left.data)
+        removed = self.client.delete(f"/api/hostel/customers/{guest.data['id']}/")
+        self.assertEqual(removed.status_code, 204)
+        gone = self.client.get(f"/api/hostel/customers/{guest.data['id']}/")
+        self.assertEqual(gone.status_code, 404)
+        self.assertTrue(HostelCustomer.objects.get(pk=guest.data["id"]).is_deleted)

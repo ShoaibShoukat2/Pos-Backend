@@ -49,6 +49,7 @@ from apps.hostel.serializers import (
 )
 from apps.hostel.services import (
     accept_invite,
+    audit,
     add_room_seats,
     adjust_bill,
     apply_seat_mix,
@@ -363,13 +364,19 @@ class CustomerViewSet(HostelBase, viewsets.ModelViewSet):
         store_identity_docs(customer, self.request.user)
 
     def perform_destroy(self, instance):
+        self.require("customers.manage")
         if self.actor["role"] == "employee":
             raise PermissionDenied("Employees cannot delete customers.")
+        if self.actor["role"] != "owner" and instance.branch_id != self.actor["branch_id"]:
+            raise PermissionDenied("You can only work inside your assigned branch.")
         if instance.reservations.filter(status__in=["pending", "confirmed", "checked_in"]).exists():
-            raise ValidationError({"detail": "Check this customer out or cancel the reservation first."})
+            raise ValidationError({"detail": "This customer is still at the hostel. Mark them as left, then delete the record."})
         instance.is_deleted = True
         instance.status = HostelCustomer.Status.INACTIVE
-        instance.save(update_fields=["is_deleted", "status", "updated_at"])
+        instance.room = None
+        instance.bed = None
+        instance.save(update_fields=["is_deleted", "status", "room", "bed", "updated_at"])
+        audit(self.request.user.business, self.request.user, "customer.deleted", instance.full_name, instance.branch, "customer", instance.pk)
 
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
