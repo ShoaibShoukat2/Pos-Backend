@@ -7,6 +7,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, Q, Sum
+from django.db.models.functions import ExtractMonth, ExtractYear
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -1263,6 +1264,100 @@ def scoped_payments(actor, params):
     return qs
 
 
+def previous_month(year, month):
+    if month == 1:
+        return year - 1, 12
+    return year, month - 1
+
+
+def month_label(year, month):
+    return f"{calendar.month_name[month]} {year}"
+
+
+def month_key(year, month):
+    return f"{year}-{int(month):02d}"
+
+
+def next_month_start(today):
+    if today.month == 12:
+        return date(today.year + 1, 1, 1)
+    return date(today.year, today.month + 1, 1)
+
+
+def closed_month_rows(payments, expenses, today, show_finance):
+    """Finished months stay listed after the live month returns to zero."""
+    current_start = date(today.year, today.month, 1)
+    collected = {
+        (row["y"], row["m"]): row
+        for row in payments.filter(payment_date__lt=current_start)
+        .annotate(y=ExtractYear("payment_date"), m=ExtractMonth("payment_date"))
+        .values("y", "m")
+        .annotate(total=Sum("amount"), count=Count("id"))
+    }
+    spent = {}
+    if show_finance:
+        spent = {
+            (row["y"], row["m"]): row["total"] or ZERO
+            for row in expenses.filter(expense_date__lt=current_start)
+            .annotate(y=ExtractYear("expense_date"), m=ExtractMonth("expense_date"))
+            .values("y", "m")
+            .annotate(total=Sum("amount"))
+        }
+    prev_year, prev_month = previous_month(today.year, today.month)
+    keys = {(prev_year, prev_month), *collected.keys(), *spent.keys()}
+    keys = {key for key in keys if key < (today.year, today.month)}
+    rows = []
+    for year, month in sorted(keys, reverse=True)[:36]:
+        row = collected.get((year, month))
+        amount = (row["total"] if row else None) or ZERO
+        expense_total = spent.get((year, month), ZERO) if show_finance else None
+        rows.append({
+            "year": year,
+            "month": month,
+            "key": month_key(year, month),
+            "label": month_label(year, month),
+            "collected": str(amount),
+            "expenses": None if expense_total is None else str(expense_total),
+            "profit": None if expense_total is None else str(amount - expense_total),
+            "payments": row["count"] if row else 0,
+        })
+    return rows
+
+
+def search_closed_months(payments, query, today):
+    query = (query or "").strip()
+    if len(query) < 2:
+        return []
+    current_start = date(today.year, today.month, 1)
+    rows = payments.filter(payment_date__lt=current_start).filter(
+        Q(receipt_no__icontains=query)
+        | Q(transaction_id__icontains=query)
+        | Q(customer__full_name__icontains=query)
+        | Q(customer__mobile__icontains=query)
+        | Q(customer__cnic__icontains=query)
+        | Q(received_by__first_name__icontains=query)
+        | Q(received_by__last_name__icontains=query)
+        | Q(received_by__email__icontains=query)
+        | Q(branch__name__icontains=query)
+    ).select_related("customer", "branch", "received_by").order_by("-payment_date", "-created_at")[:20]
+    return [
+        {
+            "id": str(row.id),
+            "receipt_no": row.receipt_no,
+            "customer": row.customer.full_name,
+            "customer_id": str(row.customer_id),
+            "amount": str(row.amount),
+            "date": row.payment_date.isoformat(),
+            "month_key": month_key(row.payment_date.year, row.payment_date.month),
+            "month_label": month_label(row.payment_date.year, row.payment_date.month),
+            "method": row.method,
+            "branch": row.branch.name if row.branch_id else "",
+            "received_by": row.received_by.full_name if row.received_by_id else "",
+        }
+        for row in rows
+    ]
+
+
 def dashboard(actor, params):
     today = timezone.localdate()
     start, end, _kind = period_bounds(params, today)
@@ -1281,19 +1376,24 @@ def dashboard(actor, params):
     period_payments = payments.filter(payment_date__gte=start, payment_date__lte=end)
     all_collected = payments.aggregate(total=Sum("amount"))["total"] or ZERO
     period_collected = period_payments.aggregate(total=Sum("amount"))["total"] or ZERO
-    expenses = HostelExpense.objects.filter(business=business, expense_date__gte=start, expense_date__lte=end).exclude(approval=HostelExpense.Approval.REJECTED)
+    expense_base = HostelExpense.objects.filter(business=business).exclude(approval=HostelExpense.Approval.REJECTED)
     maintenance = HostelMaintenance.objects.filter(business=business)
     if branch_id:
-        expenses = expenses.filter(branch_id=branch_id)
+        expense_base = expense_base.filter(branch_id=branch_id)
         maintenance = maintenance.filter(branch_id=branch_id)
     if actor["role"] == "employee":
-        expenses = expenses.none()
+        expense_base = expense_base.none()
         maintenance = maintenance.filter(reported_by=actor["user"])
+    expenses = expense_base.filter(expense_date__gte=start, expense_date__lte=end)
     expense_total = expenses.aggregate(total=Sum("amount"))["total"] or ZERO
     maintenance_cost = maintenance.filter(status=HostelMaintenance.Status.COMPLETED).aggregate(total=Sum("actual_cost"))["total"] or ZERO
     bills = HostelMonthlyRent.objects.filter(business=business)
     if branch_id:
         bills = bills.filter(branch_id=branch_id)
+    view_year = int(params["year"]) if params.get("year") and params.get("month") else None
+    view_month = int(params["month"]) if params.get("year") and params.get("month") else None
+    if view_year and view_month and (view_year, view_month) != (today.year, today.month):
+        bills = bills.filter(year=view_year, month=view_month)
     status_filter = params.get("payment_status")
     if status_filter:
         bills = bills.filter(status=status_filter)
@@ -1395,11 +1495,37 @@ def dashboard(actor, params):
         }
         for row in period_payments.select_related("customer", "branch", "received_by").order_by("-payment_date", "-created_at")[:8]
     ]
+    selected_year = int(params["year"]) if params.get("year") and params.get("month") else None
+    selected_month = int(params["month"]) if params.get("year") and params.get("month") else None
+    if params.get("date_from") or params.get("date_to"):
+        viewing_current = False
+        viewing_label = f"{start.isoformat()} to {end.isoformat()}"
+        viewing_key = ""
+    elif selected_year and selected_month:
+        viewing_current = (selected_year, selected_month) == (today.year, today.month)
+        viewing_label = month_label(selected_year, selected_month)
+        viewing_key = month_key(selected_year, selected_month)
+    else:
+        viewing_current = True
+        viewing_label = month_label(today.year, today.month)
+        viewing_key = month_key(today.year, today.month)
+    archive_expenses = expense_base if show_finance and not params.get("employee") else expense_base.none()
+    matches = search_closed_months(payments, params.get("q"), today) if actor["role"] in {"owner", "manager"} else []
     return {
         "role": actor["role"],
         "branch_id": str(actor["branch_id"]) if actor["branch_id"] else None,
         "period": {"from": start.isoformat(), "to": end.isoformat()},
         "show_finance": show_finance,
+        "cycle": {
+            "label": viewing_label,
+            "key": viewing_key,
+            "live_label": month_label(today.year, today.month),
+            "live_key": month_key(today.year, today.month),
+            "is_current": viewing_current,
+            "resets_on": next_month_start(today).isoformat(),
+        },
+        "archive": closed_month_rows(payments, archive_expenses, today, show_finance and not params.get("employee")),
+        "matches": matches,
         "stats": {
             "branches": branches.count() if actor["role"] == "owner" and not params.get("branch") else branches.count(),
             "rooms": rooms.count(),

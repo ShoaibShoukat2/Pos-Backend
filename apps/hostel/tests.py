@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.businesses.models import Business, BusinessType
@@ -362,3 +363,72 @@ class HostelWorkflowTests(APITestCase):
         self.assertEqual(allowed.data["beds"][0]["occupant"]["name"], "Scan Guest")
         self.assertEqual(allowed.data["beds"][0]["occupant"]["phone"], "03006666666")
         self.assertEqual(allowed.data["beds"][0]["occupant"]["cnic"], "35301-3263281-7")
+
+    def test_closed_month_stays_searchable_and_live_month_starts_clean(self):
+        today = timezone.localdate()
+        previous = today.replace(day=1) - timedelta(days=1)
+        previous = previous.replace(day=10)
+        branch = self.client.post("/api/hostel/branches/", {"name": "Lahore", "code": "LHRM", "floors": 1}, format="json")
+        other = self.client.post("/api/hostel/branches/", {"name": "Karachi", "code": "KHIM", "floors": 1}, format="json")
+        guest = self.client.post("/api/hostel/customers/", {
+            "full_name": "Archive Student", "mobile": "03008881234", "branch": branch.data["id"], "monthly_rent": "8000",
+        }, format="json")
+        self.assertEqual(guest.status_code, 201, guest.data)
+        outsider = self.client.post("/api/hostel/customers/", {
+            "full_name": "Archive Student", "mobile": "03008889999", "branch": other.data["id"], "monthly_rent": "8000",
+        }, format="json")
+        old = self.client.post("/api/hostel/payments/", {
+            "customer": guest.data["id"], "amount": "6400", "payment_type": "deposit", "method": "cash",
+            "payment_date": previous.isoformat(),
+        }, format="json")
+        self.assertEqual(old.status_code, 201, old.data)
+        current = self.client.post("/api/hostel/payments/", {
+            "customer": guest.data["id"], "amount": "100", "payment_type": "deposit", "method": "cash",
+            "payment_date": today.isoformat(),
+        }, format="json")
+        self.assertEqual(current.status_code, 201, current.data)
+        hidden = self.client.post("/api/hostel/payments/", {
+            "customer": outsider.data["id"], "amount": "9000", "payment_type": "deposit", "method": "cash",
+            "payment_date": previous.isoformat(),
+        }, format="json")
+        self.assertEqual(hidden.status_code, 201, hidden.data)
+
+        board = self.client.get("/api/hostel/dashboard/")
+        self.assertEqual(board.status_code, 200, board.data)
+        self.assertTrue(board.data["cycle"]["is_current"])
+        self.assertEqual(Decimal(board.data["stats"]["month_revenue"]), Decimal("100"))
+        closed = next(row for row in board.data["archive"] if row["key"] == f"{previous.year}-{previous.month:02d}")
+        self.assertEqual(Decimal(closed["collected"]), Decimal("15400"))
+        self.assertEqual(closed["payments"], 2)
+
+        opened = self.client.get(f"/api/hostel/dashboard/?year={previous.year}&month={previous.month}")
+        self.assertFalse(opened.data["cycle"]["is_current"])
+        self.assertEqual(Decimal(opened.data["stats"]["month_revenue"]), Decimal("15400"))
+
+        found = self.client.get("/api/hostel/dashboard/?q=Archive")
+        receipts = {row["receipt_no"] for row in found.data["matches"]}
+        self.assertIn(old.data["receipt_no"], receipts)
+        self.assertNotIn(current.data["receipt_no"], receipts)
+
+        manager = self.client.post("/api/hostel/employees/", {
+            "full_name": "Month Manager", "email": "month-manager@hostel.test", "password": "staff-pass-1",
+            "branch": branch.data["id"], "role": "manager",
+        }, format="json")
+        self.assertEqual(manager.status_code, 201, manager.data)
+        self.client.force_authenticate(User.objects.get(email="month-manager@hostel.test"))
+        scoped = self.client.get("/api/hostel/dashboard/")
+        scoped_closed = next(row for row in scoped.data["archive"] if row["key"] == f"{previous.year}-{previous.month:02d}")
+        self.assertEqual(Decimal(scoped.data["stats"]["month_revenue"]), Decimal("100"))
+        self.assertEqual(Decimal(scoped_closed["collected"]), Decimal("6400"))
+        manager_hits = {row["receipt_no"] for row in self.client.get("/api/hostel/dashboard/?q=Archive").data["matches"]}
+        self.assertEqual(manager_hits, {old.data["receipt_no"]})
+
+        staff = self.client.post("/api/hostel/employees/", {
+            "full_name": "Month Warden", "email": "month-warden@hostel.test", "password": "staff-pass-1",
+            "branch": branch.data["id"], "role": "employee",
+        }, format="json")
+        self.assertEqual(staff.status_code, 201, staff.data)
+        self.client.force_authenticate(User.objects.get(email="month-warden@hostel.test"))
+        warden = self.client.get("/api/hostel/dashboard/?q=Archive")
+        self.assertEqual(warden.data["matches"], [])
+        self.assertEqual(Decimal(warden.data["stats"]["month_revenue"]), Decimal("0"))
