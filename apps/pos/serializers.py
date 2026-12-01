@@ -33,9 +33,25 @@ class SaleLineSerializer(serializers.ModelSerializer):
 
     def get_variant_name(self, obj):
         base = obj.variant.display_name or ""
-        product_name = obj.variant.product.name
+        product = obj.variant.product
+        product_name = product.name
         unit = (obj.sale_unit or "piece").lower()
-        tag = {"pack": "Pack", "carton": "Carton"}.get(unit, "")
+        business_type = ""
+        sale = getattr(obj, "sale", None)
+        business = getattr(sale, "business", None) if sale is not None else None
+        if business is None:
+            business = getattr(product, "business", None)
+        if business is not None:
+            business_type = (business.business_type or "").lower()
+        if business_type == "electronics":
+            if unit == "pack":
+                tag = "Box"
+            elif unit == "piece" and (obj.variant.pack_quantity or 0) > 0:
+                tag = "Piece"
+            else:
+                tag = ""
+        else:
+            tag = {"pack": "Pack", "carton": "Carton"}.get(unit, "")
         if base == product_name:
             base = ""
         if tag and base:

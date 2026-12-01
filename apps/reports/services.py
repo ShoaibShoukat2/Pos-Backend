@@ -414,11 +414,38 @@ def _qty(value) -> str:
     return f"{Decimal(value):.3f}".rstrip("0").rstrip(".")
 
 
+def _sale_detail(line, business_type: str) -> str:
+    qty = Decimal(line.quantity or 0)
+    unit = (getattr(line, "sale_unit", None) or "piece").lower()
+    variant = line.variant
+    number = line.sale.number
+    electronics = (business_type or "").lower() == "electronics"
+    if unit == "pack":
+        size = Decimal(getattr(variant, "pack_quantity", 0) or 0)
+        count = (qty / size) if size > 0 else qty
+        if electronics:
+            label = "box" if count == 1 else "boxes"
+        else:
+            label = "pack" if count == 1 else "packs"
+        return f"{_qty(count)} {label} sold · {number}"
+    if unit == "carton":
+        size = Decimal(getattr(variant, "carton_quantity", 0) or 0)
+        count = (qty / size) if size > 0 else qty
+        label = "carton" if count == 1 else "cartons"
+        return f"{_qty(count)} {label} sold · {number}"
+    if electronics and Decimal(getattr(variant, "pack_quantity", 0) or 0) > 0:
+        label = "piece from the box" if qty == 1 else "pieces from the box"
+        return f"{_qty(qty)} {label} · {number}"
+    return f"{_qty(qty)} sold · {number}"
+
+
 def _product_card(product, *, action, detail, at, stock_map, variant=None):
     sku = (variant.sku if variant else None) or getattr(product, "sku", "") or ""
     barcode = (variant.barcode if variant else None) or getattr(product, "barcode", "") or ""
     price = (variant.selling_price if variant else None) or product.selling_price
     cost = (variant.cost_price if variant else None) or product.cost_price
+    pack_qty = getattr(variant, "pack_quantity", 0) if variant else 0
+    pack_price = getattr(variant, "pack_price", 0) if variant else 0
     return {
         "id": str(product.id),
         "name": product.name,
@@ -427,6 +454,8 @@ def _product_card(product, *, action, detail, at, stock_map, variant=None):
         "category": product.category.name if product.category_id else "",
         "selling_price": money(price),
         "cost_price": money(cost),
+        "pack_quantity": _qty(pack_qty),
+        "pack_price": money(pack_price),
         "qty": _qty(stock_map.get(product.id, 0)),
         "action": action,
         "detail": detail,
@@ -540,12 +569,13 @@ def live_board(business, branch_ids=None) -> dict:
             variant=variant_of(product),
         )
 
+    business_type = (getattr(business, "business_type", "") or "").lower()
     for line in sale_lines:
         product = line.variant.product
         if product.item_kind != Product.ItemKind.PRODUCT:
             continue
         at = line.created_at
-        detail = f"{_qty(line.quantity)} sold · {line.sale.number}"
+        detail = _sale_detail(line, business_type)
         put(
             _product_card(product, action="sold", detail=detail, at=at, stock_map=stock_map, variant=line.variant),
             {

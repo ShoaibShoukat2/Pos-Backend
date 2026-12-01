@@ -148,6 +148,14 @@ class ProductViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
                         )
                     )
                 )
+            boxed = (flag("boxed") or "").strip().lower()
+            boxed_match = ProductVariant.objects.filter(
+                product_id=OuterRef("pk"), pack_quantity__gt=0, is_active=True
+            )
+            if boxed in {"1", "true", "yes", "box"}:
+                qs = qs.filter(Exists(boxed_match))
+            elif boxed in {"0", "no", "piece"}:
+                qs = qs.exclude(Exists(boxed_match))
         return qs
 
     def perform_destroy(self, instance):
