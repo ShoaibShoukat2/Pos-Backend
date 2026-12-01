@@ -94,6 +94,17 @@ def checkout_sale(*, business, user, payload: dict) -> Sale:
     discount_total = disc_manual
     total = money(max(ZERO, subtotal - discount_total))
 
+    cap = ZERO
+    for row in priced:
+        sell = Decimal(row["line_total"] or 0)
+        cost = Decimal(row["variant"].cost_price or 0) * Decimal(row["quantity"] or 0)
+        room = sell - cost
+        if room > ZERO:
+            cap += room
+    cap = money(cap)
+    if disc_manual > cap:
+        raise ValidationError({"manual_discount_value": f"The most you can take off is Rs {cap}."})
+
     # Customer
     customer = None
     if payload.get("customer"):
@@ -164,13 +175,21 @@ def checkout_sale(*, business, user, payload: dict) -> Sale:
             sale_unit=row.get("sale_unit") or "piece",
         )
         if row["variant"].product.track_stock:
+            unit = (row.get("sale_unit") or "piece").lower()
+            pieces = row["quantity"]
+            if unit == "pack":
+                stock_note = f"box, {pieces} pieces"
+            elif unit == "carton":
+                stock_note = f"carton, {pieces} pieces"
+            else:
+                stock_note = "1 piece" if pieces == 1 else f"{pieces} pieces"
             record_sale(
                 variant=row["variant"],
                 branch=branch,
-                quantity=row["quantity"],
+                quantity=pieces,
                 user=user,
                 reference_id=sale.id,
-                reason=f"POS {sale.number}",
+                reason=f"POS {sale.number} · {stock_note}",
             )
 
     # Record payments

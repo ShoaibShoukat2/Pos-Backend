@@ -188,7 +188,7 @@ class SnapshotView(APIView):
         )
         catalog_total = catalog_counts["total"] or 0
         variants = list(variant_qs[:CATALOG_PRELOAD])
-        levels = _stock_map(business)
+        levels = _stock_map(business, branch)
         customers = Customer.objects.filter(business=business, is_active=True).order_by("name")
         customer_total = customers.count()
         customer_rows = list(CustomerSerializer(customers[:CUSTOMER_PRELOAD], many=True).data)
@@ -272,5 +272,5 @@ class CatalogSearchView(APIView):
             )
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
-        levels = _stock_map(business)
+        levels = _stock_map(business, branch)
         return paginator.get_paginated_response(_catalog_rows(page, levels))

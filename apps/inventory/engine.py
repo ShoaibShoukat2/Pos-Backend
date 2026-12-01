@@ -91,8 +91,7 @@ def apply_movement(
     new_qty = level.quantity + delta
     if new_qty < ZERO and not allow_negative:
         raise ValidationError(
-            f"Insufficient stock for {variant.display_name} at {branch.name}. "
-            f"On hand {level.quantity}, change {delta}."
+            f"Not enough stock for {variant.product.name}. Only {level.quantity} left."
         )
 
     movement = StockMovement.objects.create(
