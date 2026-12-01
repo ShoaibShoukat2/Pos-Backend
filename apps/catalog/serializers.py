@@ -476,9 +476,11 @@ def _default_variant(product):
 
 
 def _next_product_sku(business):
+    kind = (getattr(business, "business_type", "") or "").lower()
+    prefix = "EL" if kind == "electronics" else "MED" if kind == "pharmacy" else "ITM"
     n = Product.objects.filter(business=business, item_kind=Product.ItemKind.PRODUCT).count() + 1
     while True:
-        sku = f"MED-{n:04d}"
+        sku = f"{prefix}-{n:04d}"
         taken = Product.objects.filter(business=business, sku__iexact=sku).exists()
         if not taken:
             taken = ProductVariant.objects.filter(business=business, sku__iexact=sku).exists()
