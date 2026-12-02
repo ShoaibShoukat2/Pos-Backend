@@ -9,7 +9,7 @@ from apps.accounts.models import User
 from apps.businesses.subscription import force_delete_business, renew_subscription, shift_subscription, stop_subscription
 from apps.core.permissions import IsPlatformAdmin
 from apps.platform.serializers import PlatformBusinessSerializer, PlatformUserSerializer
-from apps.platform.services import annotated_businesses, platform_overview
+from apps.platform.services import annotated_businesses, business_analytics, platform_overview
 
 
 class PlatformOverviewView(APIView):
@@ -17,9 +17,9 @@ class PlatformOverviewView(APIView):
 
     def get(self, request):
         period = request.query_params.get("period") or "month"
-        if period not in {"today", "week", "month"}:
+        if period not in {"today", "week", "month", "custom"}:
             period = "month"
-        return Response(platform_overview(period))
+        return Response(platform_overview(period, request.query_params.get("from"), request.query_params.get("to")))
 
 
 class PlatformBusinessViewSet(viewsets.ModelViewSet):
@@ -60,6 +60,16 @@ class PlatformBusinessViewSet(viewsets.ModelViewSet):
             raise ValidationError({"action": "Use stop, activate, or shift."})
         fresh = self.get_queryset().get(pk=business.pk)
         return Response(self.get_serializer(fresh).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"])
+    def analytics(self, request, pk=None):
+        business = self.get_object()
+        period = request.query_params.get("period") or "month"
+        if period not in {"today", "week", "month", "custom"}:
+            period = "month"
+        return Response(
+            business_analytics(business, period, request.query_params.get("from"), request.query_params.get("to"))
+        )
 
 
 class PlatformUserViewSet(viewsets.ModelViewSet):

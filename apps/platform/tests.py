@@ -79,3 +79,19 @@ class BusinessSubscriptionTests(APITestCase):
         self.assertEqual(removed.status_code, 204)
         self.assertFalse(Business.objects.filter(pk=self.business.id).exists())
         self.assertFalse(User.objects.filter(email="owner-sub@shop.test").exists())
+
+    def test_admin_can_read_business_analytics(self):
+        self.client.force_authenticate(self.admin)
+        overview = self.client.get("/api/platform/overview/?period=month")
+        self.assertEqual(overview.status_code, 200, overview.data)
+        ids = [row["id"] for row in overview.data["businesses_analytics"]]
+        self.assertIn(str(self.business.id), ids)
+        self.assertIn("users", overview.data["businesses_analytics"][0])
+        self.assertIn("recent_sales", overview.data)
+        self.assertIn("recent_users", overview.data)
+
+        detail = self.client.get(f"/api/platform/businesses/{self.business.id}/analytics/?period=today")
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(detail.data["business"]["name"], "Clock Shop")
+        self.assertEqual(detail.data["counts"]["owners"], 1)
+        self.assertEqual(detail.data["totals"]["orders"], 0)
