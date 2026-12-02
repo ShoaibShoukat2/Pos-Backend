@@ -707,9 +707,9 @@ def owner_overview(business, start, end, period: str, branch_ids=None) -> dict:
         .order_by("-created_at")[:8]
     )
     recent_sales = list(
-        _scope(Sale.objects.filter(business=business, status__in=OPEN_SALE_STATUSES), branch_ids)
+        _pos_sales(business, start, end, branch_ids)
         .select_related("customer", "branch", "created_by")
-        .order_by("-created_at")[:8]
+        .order_by("-created_at")[:40]
     )
     catalog_products = Product.objects.filter(
         business=business, is_active=True, item_kind=Product.ItemKind.PRODUCT
@@ -847,6 +847,7 @@ def owner_overview(business, start, end, period: str, branch_ids=None) -> dict:
                 "customer_name": sale.customer.name if sale.customer_id else "Walk-in",
                 "branch_name": sale.branch.name,
                 "cashier_name": sale.created_by.full_name if sale.created_by_id else "—",
+                "payment_method": sale.payment_method,
                 "created_at": sale.created_at.isoformat(),
             }
             for sale in recent_sales

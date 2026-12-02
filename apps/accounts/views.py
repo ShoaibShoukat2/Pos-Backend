@@ -131,8 +131,11 @@ class CashierOverviewView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        from datetime import datetime, time
+
         from django.db.models import Count, F, Sum
         from django.utils import timezone
+        from django.utils.dateparse import parse_date
 
         from apps.finance.models import CashSession
         from apps.pos.models import OPEN_SALE_STATUSES, Sale, SaleLine
@@ -141,12 +144,20 @@ class CashierOverviewView(generics.GenericAPIView):
         user = request.user
         if not is_cashier_user(user) and not user.is_owner:
             return Response({"detail": "Cashier access only."}, status=status.HTTP_403_FORBIDDEN)
-        start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        tz = timezone.get_current_timezone()
+        today = timezone.localtime().date()
+        picked = parse_date((request.query_params.get("date") or "").strip())
+        day = picked or today
+        if day > today:
+            day = today
+        start = timezone.make_aware(datetime.combine(day, time.min), tz)
+        end = timezone.make_aware(datetime.combine(day, time.max), tz)
         sales = Sale.objects.filter(
             business=user.business,
             created_by=user,
             status__in=OPEN_SALE_STATUSES,
             created_at__gte=start,
+            created_at__lte=end,
         )
         if user.default_branch_id:
             shift = (
@@ -167,7 +178,7 @@ class CashierOverviewView(generics.GenericAPIView):
         recent = list(
             sales.select_related("customer", "branch")
             .prefetch_related("lines__variant__product")
-            .order_by("-created_at")[:12]
+            .order_by("-created_at")[:40]
         )
         sold = list(
             SaleLine.objects.filter(sale__in=sales)
@@ -181,6 +192,7 @@ class CashierOverviewView(generics.GenericAPIView):
                 "cashier_name": user.full_name,
                 "business_name": user.business.name if user.business_id else "",
                 "branch_name": user.default_branch.name if user.default_branch_id else "",
+                "on_date": day.isoformat(),
                 "today_sales": money(totals["total"]),
                 "orders": totals["orders"] or 0,
                 "open_shift": (
