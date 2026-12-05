@@ -269,21 +269,27 @@ class LoginSerializer(TokenObtainPairSerializer):
         data = super().validate(attrs)
         is_owner = bool(getattr(self.user, "is_owner", False))
         is_platform = bool(getattr(self.user, "is_platform_admin", False))
-        if self.require_platform_admin:
-            if not is_platform:
-                raise serializers.ValidationError(
-                    "This portal is for platform administrators only."
-                )
-        elif is_platform:
+        cashier = is_cashier_user(self.user)
+        restricted = bool(
+            self.require_platform_admin
+            or self.require_cashier
+            or self.require_owner
+            or self.require_hostel_staff
+        )
+        if self.require_platform_admin and not is_platform:
+            raise serializers.ValidationError(
+                "This portal is for platform administrators only."
+            )
+        if is_platform and restricted and not self.require_platform_admin:
             raise serializers.ValidationError(
                 "Use the platform admin portal to sign in."
             )
         if self.require_cashier:
-            if is_owner or not is_cashier_user(self.user):
+            if is_owner or not cashier:
                 raise serializers.ValidationError(
                     "This portal is for cashiers only. Use the business owner sign-in."
                 )
-        elif is_cashier_user(self.user):
+        elif cashier and restricted:
             raise serializers.ValidationError(
                 "Use the cashier portal to sign in."
             )
@@ -302,7 +308,7 @@ class LoginSerializer(TokenObtainPairSerializer):
 
             if not is_active_hostel_staff(self.user):
                 raise serializers.ValidationError(
-                    "This sign-in is for hostel staff only. Owners use the Owner tab."
+                    "This sign-in is for hostel staff only."
                 )
         if not is_platform and self.user.business_id:
             from apps.businesses.subscription import EXPIRED_MESSAGE, subscription_expired
