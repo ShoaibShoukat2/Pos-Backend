@@ -1154,6 +1154,10 @@ def create_employee(actor, payload):
     require_branch(actor, branch)
     email = (payload.get("email") or "").strip().lower()
     password = payload.get("password") or ""
+    if email:
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(actor["business"], "staff")
     if password and not email:
         raise ValidationError({"email": "Add an email if this person will sign in."})
     user = None

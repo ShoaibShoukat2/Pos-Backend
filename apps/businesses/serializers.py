@@ -5,6 +5,8 @@ from apps.core.services import seed_electronics_catalog, seed_pizza_catalog
 
 
 class BusinessSerializer(serializers.ModelSerializer):
+    package = serializers.SerializerMethodField()
+
     class Meta:
         model = Business
         fields = (
@@ -28,14 +30,28 @@ class BusinessSerializer(serializers.ModelSerializer):
             "fiscal_year_start_month",
             "business_type",
             "is_active",
+            "plan",
+            "package",
             "price_checker_enabled",
             "price_checker_slug",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "is_active", "created_at", "updated_at")
+        read_only_fields = ("id", "is_active", "plan", "package", "created_at", "updated_at")
+
+    def get_package(self, obj):
+        from apps.businesses.plans import package_payload
+
+        return package_payload(obj)
 
     def update(self, instance, validated):
+        from apps.businesses.plans import has_feature
+
+        if validated.get("price_checker_enabled") and not instance.price_checker_enabled:
+            if not has_feature(instance.plan, "price_check"):
+                raise serializers.ValidationError({
+                    "price_checker_enabled": "The public price checker is included from the Business package (Rs 3,000/month)."
+                })
         previous_type = instance.business_type
         business = super().update(instance, validated)
         if business.business_type == BusinessType.ELECTRONICS and previous_type != BusinessType.ELECTRONICS:
@@ -135,6 +151,19 @@ class InvoiceSettingsSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "updated_at")
+
+    def validate_design(self, value):
+        request = self.context.get("request")
+        business = getattr(getattr(request, "user", None), "business", None)
+        if not business or value == "classic":
+            return value
+        from apps.businesses.plans import has_feature
+
+        if not has_feature(business.plan, "invoice_designs"):
+            raise serializers.ValidationError(
+                "Only the Classic invoice is included in your package. Business and Enterprise include every design."
+            )
+        return value
 
     def get_preview_number(self, obj):
         return f"{obj.prefix}-{str(obj.next_number).zfill(obj.number_padding)}"

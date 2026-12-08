@@ -5,7 +5,8 @@ from apps.businesses.models import Branch, Business, Currency, InvoiceSettings, 
 
 @admin.register(Business)
 class BusinessAdmin(admin.ModelAdmin):
-    list_display = ("name", "business_type", "city", "country", "is_active")
+    list_display = ("name", "business_type", "plan", "city", "country", "is_active")
+    list_filter = ("plan", "business_type", "is_active")
     search_fields = ("name", "email", "tax_number")
 
 

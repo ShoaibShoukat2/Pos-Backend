@@ -30,6 +30,12 @@ class RentalCarViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
     filterset_fields = ("status",)
     search_fields = ("brand", "model", "registration_number", "color")
 
+    def perform_create(self, serializer):
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(self.request.user.business, "products")
+        super().perform_create(serializer)
+
     def perform_destroy(self, instance):
         if instance.rentals.filter(status=CarRental.Status.ACTIVE).exists():
             raise ValidationError({"detail": "This car is on rent. Check it in before deleting it."})
@@ -44,6 +50,12 @@ class RentalCustomerViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     pagination_class = None
     search_fields = ("name", "phone", "cnic")
+
+    def perform_create(self, serializer):
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(self.request.user.business, "customers")
+        super().perform_create(serializer)
 
 
 class CarRentalViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):

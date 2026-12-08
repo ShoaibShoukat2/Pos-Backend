@@ -55,6 +55,9 @@ class BranchViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
         }.get(self.action, "branch.view")
 
     def perform_create(self, serializer):
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(self.request.user.business, "branches")
         with transaction.atomic():
             if serializer.validated_data.get("is_head_office"):
                 Branch.objects.filter(business=self.request.user.business).update(is_head_office=False)
@@ -151,6 +154,10 @@ class PublicPriceCheckerInfoView(APIView):
             raise NotFound("Price checker not found.")
         if not business.price_checker_enabled:
             raise NotFound("Price checker is disabled for this shop.")
+        from apps.businesses.plans import has_feature
+
+        if not has_feature(business.plan, "price_check"):
+            raise NotFound("Price checker is not included in this shop's package.")
 
         logo_url = ""
         if business.logo:
@@ -181,6 +188,10 @@ class PublicPriceCheckerSearchView(APIView):
             raise NotFound("Price checker not found.")
         if not business.price_checker_enabled:
             raise NotFound("Price checker is disabled for this shop.")
+        from apps.businesses.plans import has_feature
+
+        if not has_feature(business.plan, "price_check"):
+            raise NotFound("Price checker is not included in this shop's package.")
 
         q = (request.query_params.get("q") or "").strip()
         if not q:

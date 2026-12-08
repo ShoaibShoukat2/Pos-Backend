@@ -61,6 +61,12 @@ class ShowroomCustomerViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     search_fields = ("name", "phone", "cnic")
 
+    def perform_create(self, serializer):
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(self.request.user.business, "customers")
+        super().perform_create(serializer)
+
 
 class CarSellerViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
     serializer_class = CarSellerSerializer
@@ -82,6 +88,9 @@ class CarViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
         ).prefetch_related("images")
 
     def perform_create(self, serializer):
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(self.request.user.business, "products")
         serializer.save(business=self.request.user.business)
 
 

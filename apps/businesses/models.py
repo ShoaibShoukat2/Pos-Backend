@@ -45,6 +45,13 @@ class Business(TimeStampedModel):
     )
     is_active = models.BooleanField(default=True)
     subscription_ends_on = models.DateField(null=True, blank=True)
+
+    class Plan(models.TextChoices):
+        BASIC = "basic", "Basic · Rs 1,000"
+        BUSINESS = "business", "Business · Rs 3,000"
+        ENTERPRISE = "enterprise", "Enterprise · Rs 5,000"
+
+    plan = models.CharField(max_length=20, choices=Plan.choices, default=Plan.ENTERPRISE)
     # ── Public price checker ──────────────────────────────────────────────────
     price_checker_enabled = models.BooleanField(default=False)
     price_checker_slug = models.SlugField(

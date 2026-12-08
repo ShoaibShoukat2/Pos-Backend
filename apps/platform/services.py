@@ -9,6 +9,7 @@ from django.utils.dateparse import parse_date
 
 from apps.accounts.models import User
 from apps.businesses.models import Branch, Business
+from apps.businesses.plans import plan_meta
 from apps.businesses.subscription import subscription_expired
 from apps.catalog.models import Product
 from apps.customers.models import Customer
@@ -498,6 +499,9 @@ def business_analytics(business, period: str = "month", date_from=None, date_to=
             "address": business.address,
             "owner_email": owner.email if owner else None,
             "is_active": bool(business.is_active and not subscription_expired(business)),
+            "plan": plan_meta(business.plan)["code"],
+            "plan_name": plan_meta(business.plan)["name"],
+            "plan_price": plan_meta(business.plan)["price"],
             "subscription_ends_on": business.subscription_ends_on.isoformat() if business.subscription_ends_on else None,
             "days_left": (business.subscription_ends_on - today).days if business.subscription_ends_on else None,
             "created_at": business.created_at.isoformat(),

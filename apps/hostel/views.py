@@ -140,7 +140,10 @@ class BranchViewSet(HostelBase, viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
+        from apps.businesses.plans import assert_limit
+
         self.require("branches.manage")
+        assert_limit(self.request.user.business, "branches")
         serializer.save(business=self.request.user.business)
 
     def perform_update(self, serializer):
@@ -188,7 +191,10 @@ class RoomViewSet(HostelBase, viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
+        from apps.businesses.plans import assert_limit
+
         self.require("rooms.manage")
+        assert_limit(self.request.user.business, "products")
         with transaction.atomic():
             branch = require_branch(self.actor, serializer.validated_data["branch"])
             bed_seats = serializer.validated_data.pop("bed_seats", None)
@@ -331,6 +337,9 @@ class CustomerViewSet(HostelBase, viewsets.ModelViewSet):
         elif self.actor["role"] != "owner":
             data.pop("branch", None)
             data["branch"] = HostelBranch.objects.get(pk=self.actor["branch_id"])
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(request.user.business, "customers")
         customer = HostelCustomer.objects.create(business=request.user.business, created_by=request.user, **data)
         store_identity_docs(customer, request.user)
         from apps.hostel.services import audit, notify

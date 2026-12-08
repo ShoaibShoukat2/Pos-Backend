@@ -326,6 +326,13 @@ class ProductSerializer(serializers.ModelSerializer):
         opening = validated.pop("opening_stock", [])
         sell = _pop_sell(validated)
         validated.pop("business", None)
+        from apps.businesses.plans import assert_feature, assert_limit
+
+        kind = validated.get("item_kind") or Product.ItemKind.PRODUCT
+        if kind == Product.ItemKind.SERVICE:
+            assert_feature(request.user.business, "services")
+        else:
+            assert_limit(request.user.business, "products")
         product = Product.objects.create(business=request.user.business, **validated)
         if product.has_variants:
             if not variants_data:
@@ -361,6 +368,11 @@ class ProductSerializer(serializers.ModelSerializer):
         return product
 
     def update(self, instance, validated):
+        kind = validated.get("item_kind", instance.item_kind)
+        if kind == Product.ItemKind.SERVICE and instance.item_kind != Product.ItemKind.SERVICE:
+            from apps.businesses.plans import assert_feature
+
+            assert_feature(self.context["request"].user.business, "services")
         validated.pop("variants", None)
         validated.pop("opening_stock", None)
         sell = _pop_sell(validated) if _sell_sent(self.initial_data) else None

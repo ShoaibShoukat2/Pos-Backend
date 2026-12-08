@@ -6,3 +6,8 @@ class BusinessesConfig(AppConfig):
     name = "apps.businesses"
     label = "businesses"
     verbose_name = "Business & Setup"
+
+    def ready(self):
+        from apps.businesses.plans import install_plan_guard
+
+        install_plan_guard()

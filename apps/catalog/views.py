@@ -170,8 +170,10 @@ class ProductViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="seed-templates")
     def seed_templates(self, request):
+        from apps.businesses.plans import assert_feature
         from apps.core.services import seed_electronics_catalog
 
+        assert_feature(request.user.business, "services")
         created = seed_electronics_catalog(request.user.business)
         return Response({"created": created})
 

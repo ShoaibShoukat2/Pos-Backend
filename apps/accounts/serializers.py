@@ -165,6 +165,7 @@ class MeSerializer(UserSerializer):
     business_accent_color = serializers.SerializerMethodField()
     is_platform_admin = serializers.BooleanField(read_only=True)
     is_cashier = serializers.SerializerMethodField()
+    package = serializers.SerializerMethodField()
 
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + (
@@ -176,6 +177,7 @@ class MeSerializer(UserSerializer):
             "business_accent_color",
             "is_platform_admin",
             "is_cashier",
+            "package",
         )
 
     def get_is_cashier(self, obj):
@@ -208,6 +210,13 @@ class MeSerializer(UserSerializer):
             return "#d4892a"
         return obj.business.accent_color or "#d4892a"
 
+    def get_package(self, obj):
+        if not obj.business_id:
+            return None
+        from apps.businesses.plans import package_payload
+
+        return package_payload(obj.business)
+
 
 class RegisterSerializer(serializers.Serializer):
     business_name = serializers.CharField(max_length=160)
@@ -235,6 +244,7 @@ class RegisterSerializer(serializers.Serializer):
             phone=validated.get("phone", ""),
             city=validated.get("city", ""),
             business_type=validated["business_type"],
+            plan=Business.Plan.BASIC,
         )
         owner = User.objects.create_user(
             email=validated["email"],

@@ -27,6 +27,12 @@ class CustomerViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
             return "customer.view"
         return "customer.manage"
 
+    def perform_create(self, serializer):
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(self.request.user.business, "customers")
+        super().perform_create(serializer)
+
     def perform_destroy(self, instance):
         instance.is_active = False
         instance.save(update_fields=["is_active"])

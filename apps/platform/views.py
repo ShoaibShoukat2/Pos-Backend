@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
+from apps.businesses.plans import set_plan
 from apps.businesses.subscription import force_delete_business, renew_subscription, shift_subscription, stop_subscription
 from apps.core.permissions import IsPlatformAdmin
 from apps.platform.serializers import PlatformBusinessSerializer, PlatformUserSerializer
@@ -48,6 +49,10 @@ class PlatformBusinessViewSet(viewsets.ModelViewSet):
             stop_subscription(business)
         elif kind == "activate":
             renew_subscription(business)
+            if request.data.get("plan"):
+                set_plan(business, request.data.get("plan"))
+        elif kind == "set_plan":
+            set_plan(business, request.data.get("plan"))
         elif kind == "shift":
             try:
                 days = int(request.data.get("days"))
@@ -57,7 +62,7 @@ class PlatformBusinessViewSet(viewsets.ModelViewSet):
                 raise ValidationError({"days": "Use between -3650 and 3650 days, and not zero."})
             shift_subscription(business, days)
         else:
-            raise ValidationError({"action": "Use stop, activate, or shift."})
+            raise ValidationError({"action": "Use stop, activate, shift, or set_plan."})
         fresh = self.get_queryset().get(pk=business.pk)
         return Response(self.get_serializer(fresh).data, status=status.HTTP_200_OK)
 

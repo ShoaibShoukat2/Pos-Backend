@@ -107,6 +107,9 @@ class CashierCreateView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         if not request.user.is_owner and not request.user.has_module_permission("user.create"):
             return Response({"detail": "Only a business owner can add cashiers."}, status=status.HTTP_403_FORBIDDEN)
+        from apps.businesses.plans import assert_limit
+
+        assert_limit(request.user.business, "staff")
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
