@@ -187,9 +187,11 @@ class CashierOverviewView(generics.GenericAPIView):
             SaleLine.objects.filter(sale__in=sales)
             .values("variant__product__name", "variant__sku")
             .annotate(qty=Sum(F("quantity") - F("returned_qty")), revenue=Sum(F("line_total") - F("returned_amount")), tickets=Count("sale", distinct=True))
-            .order_by("-qty")[:10]
+            .order_by("-qty")[:30]
         )
-        totals = sales.aggregate(total=Sum("net_total"), orders=Count("id"))
+        totals = sales.aggregate(total=Sum("net_total"), orders=Count("id"), due=Sum("due_amount"), discount=Sum("discount_total"))
+        pay_rows = list(sales.values("payment_method").annotate(total=Sum("net_total"), orders=Count("id")).order_by("-total"))
+        pay_sum = sum((row["total"] or 0 for row in pay_rows), 0)
         return Response(
             {
                 "cashier_name": user.full_name,
@@ -198,6 +200,17 @@ class CashierOverviewView(generics.GenericAPIView):
                 "on_date": day.isoformat(),
                 "today_sales": money(totals["total"]),
                 "orders": totals["orders"] or 0,
+                "due": money(totals["due"]),
+                "discounts": money(totals["discount"]),
+                "payments": [
+                    {
+                        "method": row["payment_method"] or "cash",
+                        "total": money(row["total"]),
+                        "orders": row["orders"] or 0,
+                        "share": f"{((row['total'] or 0) / pay_sum * 100) if pay_sum else 0:.1f}",
+                    }
+                    for row in pay_rows
+                ],
                 "open_shift": (
                     {
                         "id": str(shift.id),
@@ -228,6 +241,9 @@ class CashierOverviewView(generics.GenericAPIView):
                         "customer_name": sale.customer.name if sale.customer_id else "Walk-in",
                         "branch_name": sale.branch.name,
                         "payment_method": sale.payment_method,
+                        "paid": money(sale.paid_amount),
+                        "due": money(sale.due_amount),
+                        "discount": money(sale.discount_total),
                         "created_at": sale.created_at.isoformat(),
                         "lines": [
                             {

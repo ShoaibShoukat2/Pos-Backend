@@ -761,8 +761,91 @@ def owner_overview(business, start, end, period: str, branch_ids=None) -> dict:
             }
         )
         category_revenue += rev
+    pos_qs = _pos_sales(business, start, end, branch_ids)
+    pos_totals = pos_qs.aggregate(
+        discount=Sum("discount_total"),
+        refunded=Sum("refunded_amount"),
+        due=Sum("due_amount"),
+    )
+    returns = pos_qs.filter(returned_total__gt=0).count()
+    pay_rows = list(
+        pos_qs.values("payment_method")
+        .annotate(total=Sum("net_total"), orders=Count("id"))
+        .order_by("-total")
+    )
+    pay_revenue = sum((row["total"] or ZERO for row in pay_rows), ZERO)
+    method_label = {"cash": "Cash", "card": "Card", "bank": "Bank", "wallet": "Wallet"}
+    payments = [
+        {
+            "method": row["payment_method"] or "cash",
+            "label": method_label.get(row["payment_method"] or "", (row["payment_method"] or "Other").replace("_", " ").title()),
+            "total": money(row["total"] or ZERO),
+            "orders": row["orders"] or 0,
+            "share": f"{(((row['total'] or ZERO) / pay_revenue) * Decimal(100)) if pay_revenue else ZERO:.1f}",
+        }
+        for row in pay_rows
+    ]
+    cashiers = defaultdict(lambda: {"name": "Unassigned", "total": ZERO, "orders": 0})
+    for row in pos_qs.values("created_by_id", "created_by__first_name", "created_by__last_name").annotate(
+        total=Sum("net_total"), orders=Count("id")
+    ):
+        name = " ".join(filter(None, [row.get("created_by__first_name"), row.get("created_by__last_name")])).strip()
+        bucket = cashiers[str(row["created_by_id"] or "none")]
+        bucket["name"] = name or "Unassigned"
+        bucket["total"] += row["total"] or ZERO
+        bucket["orders"] += row["orders"] or 0
+    cashier_revenue = sum((row["total"] for row in cashiers.values()), ZERO)
+    cashier_list = [
+        {
+            "name": row["name"],
+            "total": money(row["total"]),
+            "orders": row["orders"],
+            "share": f"{((row['total'] / cashier_revenue) * Decimal(100)) if cashier_revenue else ZERO:.1f}",
+        }
+        for row in sorted(cashiers.values(), key=lambda item: item["total"], reverse=True)[:12]
+    ]
+    expense_qs = _scope(
+        Expense.objects.filter(business=business, created_at__gte=start, created_at__lte=end),
+        branch_ids,
+    )
+    expense_rows = list(expense_qs.values("category__name").annotate(total=Sum("amount")).order_by("-total"))
+    expense_sum = sum((row["total"] or ZERO for row in expense_rows), ZERO)
+    expense_breakdown = [
+        {
+            "category": row["category__name"] or "Uncategorized",
+            "total": money(row["total"] or ZERO),
+            "share": f"{(((row['total'] or ZERO) / expense_sum) * Decimal(100)) if expense_sum else ZERO:.1f}",
+        }
+        for row in expense_rows[:12]
+    ]
+    recent_expenses = [
+        {
+            "id": str(row.id),
+            "number": row.number,
+            "category": row.category.name if row.category_id else "Expense",
+            "amount": money(row.amount),
+            "method": row.method,
+            "notes": row.notes,
+            "created_at": row.created_at.isoformat(),
+        }
+        for row in expense_qs.select_related("category").order_by("-created_at")[:12]
+    ]
+    low_items = [
+        {
+            "product": row.variant.product.name,
+            "sku": row.variant.sku or "",
+            "branch": row.branch.name,
+            "qty": f"{row.quantity:.3f}",
+            "min_stock": f"{row.variant.min_stock:.3f}",
+        }
+        for row in levels.filter(quantity__lt=F("variant__min_stock"))
+        .select_related("variant__product", "branch")
+        .order_by("quantity")[:15]
+    ]
+    order_count = base["orders"] or 0
+    average_ticket = (Decimal(base["revenue"]) / Decimal(order_count)) if order_count else ZERO
     daily = _series_from_qs(
-        [_pos_sales(business, start, end, branch_ids), _legacy_sales(business, start, end, branch_ids)],
+        [pos_qs, _legacy_sales(business, start, end, branch_ids)],
         "daily",
     )
     alerts = []
@@ -848,10 +931,25 @@ def owner_overview(business, start, end, period: str, branch_ids=None) -> dict:
                 "branch_name": sale.branch.name,
                 "cashier_name": sale.created_by.full_name if sale.created_by_id else "—",
                 "payment_method": sale.payment_method,
+                "discount": money(sale.discount_total),
+                "due": money(sale.due_amount),
+                "paid": money(sale.paid_amount),
+                "refunded": money(sale.refunded_amount),
+                "status": sale.status,
                 "created_at": sale.created_at.isoformat(),
             }
             for sale in recent_sales
         ],
+        "average_ticket": money(average_ticket),
+        "discounts": money(pos_totals["discount"]),
+        "refunded": money(pos_totals["refunded"]),
+        "returns": returns,
+        "bill_due": money(pos_totals["due"]),
+        "payments": payments,
+        "cashiers": cashier_list,
+        "expense_breakdown": expense_breakdown,
+        "recent_expenses": recent_expenses,
+        "low_items": low_items,
         "team": [
             {
                 "id": str(row.id),
