@@ -17,6 +17,17 @@ class CategorySerializer(serializers.ModelSerializer):
         fields = ("id", "name", "kind", "is_active", "product_count", "created_at")
         read_only_fields = ("id", "created_at")
 
+    def validate(self, attrs):
+        request = self.context.get("request")
+        business = getattr(getattr(request, "user", None), "business", None)
+        if (getattr(business, "business_type", "") or "").lower() != "restaurant":
+            return attrs
+        kind = attrs.get("kind", getattr(self.instance, "kind", Category.Kind.PRODUCT))
+        if kind == Category.Kind.SERVICE:
+            raise serializers.ValidationError({"kind": "A restaurant does not use service categories."})
+        attrs["kind"] = Category.Kind.PRODUCT
+        return attrs
+
 
 class BrandSerializer(serializers.ModelSerializer):
     product_count = serializers.IntegerField(read_only=True)
@@ -281,6 +292,16 @@ class ProductSerializer(serializers.ModelSerializer):
             attrs["track_stock"] = False
             attrs["has_variants"] = False
             attrs["min_stock"] = 0
+        business = self.context["request"].user.business
+        if (getattr(business, "business_type", "") or "").lower() == "restaurant":
+            if kind == Product.ItemKind.SERVICE:
+                raise serializers.ValidationError({"item_kind": "A restaurant menu does not include services."})
+            for key in ("pack_quantity", "pack_price", "carton_quantity", "carton_price"):
+                if key in attrs:
+                    attrs[key] = 0
+            for key in ("pack_barcode", "carton_barcode"):
+                if key in attrs:
+                    attrs[key] = ""
         sku = (attrs.get("sku") if "sku" in attrs else (self.instance.sku if self.instance else "")) or ""
         sku = sku.strip()
         if not sku:
