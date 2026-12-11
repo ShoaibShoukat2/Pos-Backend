@@ -276,6 +276,51 @@ RESTAURANT_SINGLES = (
 )
 
 
+def _sample_qty(name: str, label: str, category: str) -> int:
+    if label == "Quarter":
+        return 20
+    if label == "Half":
+        return 12
+    if label == "Full":
+        return 6
+    if category == "Drinks":
+        return 24
+    if "Naan" in name:
+        return 30
+    if name in {"Raita", "Salad"}:
+        return 20
+    return 10
+
+
+def _give_sample(variant, qty: int):
+    from decimal import Decimal
+
+    from apps.accounts.models import User
+    from apps.core.branch import shop_branch
+    from apps.inventory.engine import apply_movement
+    from apps.inventory.models import MovementType
+
+    product = variant.product
+    if not product.track_stock:
+        product.track_stock = True
+        product.save(update_fields=["track_stock", "updated_at"])
+    branch = shop_branch(product.business)
+    if not branch or qty <= 0:
+        return
+    user = User.objects.filter(business=product.business, is_owner=True).first()
+    apply_movement(
+        variant=variant,
+        branch=branch,
+        movement_type=MovementType.STOCK_IN,
+        quantity=Decimal(qty),
+        user=user,
+        reason="Sample opening stock",
+        reference_type="opening_stock",
+        reference_id=variant.id,
+        idempotency_key=f"rs:{variant.id}:{branch.id}",
+    )
+
+
 def _attach_image(product, filename: str):
     if not filename or product.image:
         return
@@ -316,6 +361,10 @@ def seed_restaurant_catalog(business) -> int:
         existing = Product.objects.filter(business=business, sku=row["sku"]).first()
         if existing:
             _attach_image(existing, row["image"])
+            for label, code, _cost_price, _price in row["portions"]:
+                variant = existing.variants.filter(sku=f"{row['sku']}-{code}").first()
+                if variant:
+                    _give_sample(variant, _sample_qty(row["name"], label, row["category"]))
             continue
         default_code = row["default"]
         default_portion = next(portion for portion in row["portions"] if portion[1] == default_code)
@@ -331,12 +380,12 @@ def seed_restaurant_catalog(business) -> int:
             cost_price=default_portion[2],
             selling_price=default_portion[3],
             item_kind=Product.ItemKind.PRODUCT,
-            track_stock=False,
+            track_stock=True,
             has_variants=True,
         )
         _attach_image(product, row["image"])
         for label, code, cost, price in row["portions"]:
-            ProductVariant.objects.create(
+            variant = ProductVariant.objects.create(
                 business=business,
                 product=product,
                 name=label,
@@ -346,12 +395,16 @@ def seed_restaurant_catalog(business) -> int:
                 selling_price=price,
                 is_default=code == default_code,
             )
+            _give_sample(variant, _sample_qty(row["name"], label, row["category"]))
         created += 1
 
     for row in RESTAURANT_SINGLES:
         existing = Product.objects.filter(business=business, sku=row["sku"]).first()
         if existing:
             _attach_image(existing, row["image"])
+            variant = existing.variants.filter(sku=row["sku"]).first() or existing.variants.first()
+            if variant:
+                _give_sample(variant, _sample_qty(row["name"], "", row["category"]))
             continue
         category = Category.objects.filter(business=business, name=row["category"]).first()
         price = row["price"]
@@ -367,11 +420,11 @@ def seed_restaurant_catalog(business) -> int:
             cost_price=cost,
             selling_price=_rs(price),
             item_kind=Product.ItemKind.PRODUCT,
-            track_stock=False,
+            track_stock=True,
             has_variants=False,
         )
         _attach_image(product, row["image"])
-        ProductVariant.objects.create(
+        variant = ProductVariant.objects.create(
             business=business,
             product=product,
             name=product.name,
@@ -380,5 +433,6 @@ def seed_restaurant_catalog(business) -> int:
             selling_price=product.selling_price,
             is_default=True,
         )
+        _give_sample(variant, _sample_qty(row["name"], "", row["category"]))
         created += 1
     return created
