@@ -858,15 +858,6 @@ def owner_overview(business, start, end, period: str, branch_ids=None) -> dict:
                 "href": "/products",
             }
         )
-    if not open_shifts:
-        alerts.append(
-            {
-                "tone": "warn",
-                "title": "No cash drawer is open",
-                "detail": "Open a shift before taking cash sales.",
-                "href": "/cash",
-            }
-        )
     if Decimal(base["outstanding"]) > 0:
         alerts.append(
             {

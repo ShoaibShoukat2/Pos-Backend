@@ -127,11 +127,12 @@ def apply_cash(
     return movement
 
 
-def require_open_session(branch):
+@transaction.atomic
+def require_open_session(branch, user=None):
     session = open_session_for(branch)
-    if not session:
-        raise ValidationError(f"Open a cash shift for {branch.name} first.")
-    return session
+    if session:
+        return session
+    return open_shift(business=branch.business, branch=branch, user=user, opening_cash=ZERO)
 
 
 @transaction.atomic
