@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.businesses.models import Branch, Business, BusinessType, Currency, InvoiceSettings, TaxRate
 from apps.core.services import seed_electronics_catalog, seed_pizza_catalog
+from apps.core.restaurant_catalog import seed_restaurant_catalog
 
 
 class BusinessSerializer(serializers.ModelSerializer):
@@ -58,6 +59,11 @@ class BusinessSerializer(serializers.ModelSerializer):
             seed_electronics_catalog(business)
         if business.business_type == BusinessType.PIZZA and previous_type != BusinessType.PIZZA:
             seed_pizza_catalog(business)
+        if business.business_type == BusinessType.RESTAURANT:
+            from apps.catalog.models import Product
+
+            if previous_type != BusinessType.RESTAURANT or not Product.objects.filter(business=business, sku="BBQ-MALAI").exists():
+                seed_restaurant_catalog(business)
         return business
 
 

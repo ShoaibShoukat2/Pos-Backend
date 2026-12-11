@@ -79,6 +79,7 @@ class Product(TimeStampedModel):
     )
     name = models.CharField(max_length=180)
     description = models.TextField(blank=True)
+    image = models.ImageField(upload_to="products/", blank=True)
     item_kind = models.CharField(max_length=20, choices=ItemKind.choices, default=ItemKind.PRODUCT)
     category = models.ForeignKey(
         Category,

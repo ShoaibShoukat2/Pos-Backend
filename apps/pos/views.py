@@ -28,16 +28,23 @@ CATALOG_PRELOAD = 200
 CUSTOMER_PRELOAD = 80
 
 
-def _catalog_rows(variants, levels):
+def _catalog_rows(variants, levels, request=None):
     catalog = []
     for variant in variants:
         product = variant.product
+        image = ""
+        if product.image:
+            try:
+                image = request.build_absolute_uri(product.image.url) if request else product.image.url
+            except ValueError:
+                image = ""
         catalog.append(
             {
                 "id": str(variant.id),
                 "product_id": str(product.id),
                 "product": product.name,
                 "variant": variant.display_name,
+                "image": image,
                 "sku": variant.sku,
                 "barcode": variant.barcode or product.barcode,
                 "category": product.category.name if product.category_id else "",
@@ -225,7 +232,7 @@ class SnapshotView(APIView):
                 "invoice": InvoiceSettingsSerializer(invoice).data,
                 "branch": BranchSerializer(branch).data,
                 "branches": BranchSerializer(accessible_branches(request.user), many=True).data,
-                "catalog": _catalog_rows(variants, levels),
+                "catalog": _catalog_rows(variants, levels, request),
                 "catalog_truncated": catalog_total > CATALOG_PRELOAD,
                 "catalog_total": catalog_total,
                 "catalog_products": catalog_counts["products"] or 0,
@@ -273,4 +280,4 @@ class CatalogSearchView(APIView):
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
         levels = _stock_map(business, branch)
-        return paginator.get_paginated_response(_catalog_rows(page, levels))
+        return paginator.get_paginated_response(_catalog_rows(page, levels, request))

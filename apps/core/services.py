@@ -281,6 +281,10 @@ def seed_business_defaults(business, owner, *, branch_name="Head Office"):
         seed_electronics_catalog(business)
     if business.business_type == "pizza":
         seed_pizza_catalog(business)
+    if business.business_type == "restaurant":
+        from apps.core.restaurant_catalog import seed_restaurant_catalog
+
+        seed_restaurant_catalog(business)
 
     owner.business = business
     owner.role = roles_by_name.get("Admin")
