@@ -44,6 +44,7 @@ def _catalog_rows(variants, levels, request=None):
                 "product_id": str(product.id),
                 "product": product.name,
                 "variant": variant.display_name,
+                "description": product.description or "",
                 "image": image,
                 "sku": variant.sku,
                 "barcode": variant.barcode or product.barcode,
