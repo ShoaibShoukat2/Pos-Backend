@@ -79,7 +79,7 @@ MEDICINES = [
     ("MONBERTA 5MG CHEWABLE TAB 14S",  "Genetics",      "26MY001",   "2026-09-01", Decimal("196.35"),  5,  "TAB",   "5MG"),
     ("MYOLAX TAB 20S",                 "Genetics",      "26MY020",   "2026-09-01", Decimal("845.75"),  2,  "TAB",   ""),
     ("ROMEGA SYP 1S",                  "Genetics",      "26RO5220",  "2026-07-01", Decimal("1044.49"), 1,  "SYP",   ""),
-    ("SENGO TAB 30S",                  "Genetics",      "26MY021",   "2026-09-01", Decimal(""),        5,  "TAB",   ""),
+    ("SENGO TAB 30S",                  "Genetics",      "26MY021",   "2026-09-01", Decimal("0.00"),    5,  "TAB",   ""),
 
     # ── 18 / Pharmedic Pvt Ltd ────────────────────────────────────────────────
     ("ONSET TAB 8MG 10S",              "Pharmedic",     "615",       "2023-08-01", Decimal("420.75"),  3,  "TAB",   "8MG"),
