@@ -40,6 +40,28 @@ class SupplierViewSet(BusinessQuerysetMixin, viewsets.ModelViewSet):
         )
         return Response(SupplierLedgerSerializer(entries, many=True).data)
 
+    @action(detail=True, methods=["get"])
+    def products(self, request, pk=None):
+        """Return all products that arrived via this supplier's goods receipts."""
+        from apps.catalog.models import Product
+        from apps.catalog.serializers import ProductSerializer
+        supplier = self.get_object()
+        # Find variant IDs that came through this supplier's GR lines
+        from apps.purchases.models import GoodsReceiptLine
+        variant_ids = (
+            GoodsReceiptLine.objects
+            .filter(receipt__business=request.user.business, receipt__supplier=supplier)
+            .values_list("variant__product_id", flat=True)
+            .distinct()
+        )
+        products = (
+            Product.objects
+            .filter(business=request.user.business, id__in=variant_ids)
+            .select_related("category", "brand")
+            .order_by("name")
+        )
+        return Response(ProductSerializer(products, many=True, context={"request": request}).data)
+
     def get_queryset(self):
         payable = ExpressionWrapper(
             F("payables__amount") - F("payables__paid_amount"),
