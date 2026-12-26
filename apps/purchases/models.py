@@ -22,6 +22,12 @@ class Supplier(TimeStampedModel):
     tax_number = models.CharField(max_length=60, blank=True)
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+    # ── Pharmacy / distributor extra fields ───────────────────────────────────
+    license_no = models.CharField(max_length=80, blank=True, help_text="Drug license number")
+    company_code = models.CharField(max_length=40, blank=True)
+    website = models.CharField(max_length=120, blank=True)
+    salesman_name = models.CharField(max_length=120, blank=True)
+    salesman_phone = models.CharField(max_length=30, blank=True)
 
     objects = BusinessScopedManager()
 
